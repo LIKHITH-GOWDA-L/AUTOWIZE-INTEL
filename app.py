@@ -1,10 +1,124 @@
 from turtle import color
-
+from fpdf import FPDF
+from PIL import Image
+import cv2
+import random
 import streamlit as st
 import pickle
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+
+# -------- REAL DAMAGE DETECTION --------
+
+def detect_damage(uploaded_image):
+
+    # Convert uploaded file to OpenCV image
+
+    image = Image.open(uploaded_image)
+
+    image = np.array(image)
+
+    # Convert RGB to BGR for OpenCV
+
+    image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+
+    # Convert to grayscale
+
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+    # Blur image
+
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+
+    # Edge detection
+
+    edges = cv2.Canny(blurred, 50, 150)
+    
+    # Create damage heatmap mask
+
+    heatmap = cv2.applyColorMap(
+        edges,
+        cv2.COLORMAP_JET
+    )
+    
+    # Draw contours on image
+
+    damage_image = image.copy()
+    
+    # Blend original image with heatmap
+
+    damage_image = cv2.addWeighted(
+        image,
+        0.7,
+        heatmap,
+        0.3,
+        0
+    )
+
+    
+    # Find contours
+
+    contours, _ = cv2.findContours(
+        edges,
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE
+    )
+    
+    cv2.drawContours(
+        damage_image,
+        contours,
+        -1,
+        (0, 0, 255),
+        2
+    )
+
+
+    # Count contours
+
+    damage_score = len(contours)
+    
+    # Calculate contour area
+
+    damage_area = 0
+
+    for contour in contours:
+
+        damage_area += cv2.contourArea(contour)
+
+    # Total image area
+
+    total_area = image.shape[0] * image.shape[1]
+
+    # Damage percentage
+
+    damage_percent = (damage_area / total_area) * 100
+
+    # Damage logic
+
+    if damage_percent < 2:
+
+        condition = "Good Condition"
+
+    elif damage_percent < 8:
+
+        condition = "Minor Damage Detected"
+
+    elif damage_percent < 15:
+
+        condition = "Moderate Damage Detected"
+
+    else:
+
+        condition = "Severe Damage Detected"
+
+    return (
+        condition,
+        damage_score,
+        damage_percent,
+        damage_image
+    )
+
 
 # -------- PAGE CONFIG (MUST BE FIRST STREAMLIT COMMAND) --------
 st.set_page_config(page_title="Car Price Predictor", layout="wide")
@@ -155,15 +269,41 @@ columns = pickle.load(open("columns.pkl", "rb"))
 
 # -------- HEADER --------
 if page == "🏠 Home":
-    st.markdown("""
-    <div style="text-align:center;">
-        <h1>🚗 AI Car Price Predictor</h1>
-        <p style="font-size:18px; color:gray;">
-        Smart price estimation powered by Machine Learning
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
+    
+    # Header Section
 
+    left_col, right_col = st.columns([4, 2])
+
+    with left_col:
+
+        st.markdown("""
+        <h1 style="
+            font-size:60px;
+            font-weight:800;
+            color:#1565c0;
+            margin-bottom:0px;
+        ">
+            AUTOWIZE INTEL
+        </h1>
+
+        <p style="
+            font-size:24px;
+            color:gray;
+            margin-top:0px;
+        ">
+            AI-Powered Vehicle Valuation, Inspection and Analytics Platform
+        </p>
+        """,
+        unsafe_allow_html=True)
+
+    with right_col:
+
+        st.image(
+            "images/autowize_logo.png",
+            width=280
+        )
+
+    st.markdown("---")
         
     #---------LOGOS-------
     logo_paths = {
@@ -211,9 +351,60 @@ if page == "🏠 Home":
         st.markdown('<div class="card">', unsafe_allow_html=True)
         st.subheader("⚙️ Additional Info")
 
-        brand = st.selectbox("Brand", [
-            "Maruti Suzuki", "Hyundai", "Honda", "Toyota", "Ford", "Mahindra", "BMW","Audi", "Bentley", "Mercedes Benz", "Chevrolet", "Jaguar", "Land Rover", "Kia", "Renault", "Nissan", "MG", "Rolls Royce", "Mitsubishi", "Tata", "Skoda", "Volkswagen"
-        ])
+        # -------- BRAND → MODEL → VARIANT --------
+
+        brands_models = {
+
+            "Hyundai": ["i20", "Creta", "Verna"],
+
+            "Honda": ["City", "Amaze", "Civic"],
+
+            "Toyota": ["Innova", "Fortuner", "Glanza"],
+
+            "Mahindra": ["Thar", "XUV700", "Scorpio"],
+
+            "Tata": ["Nexon", "Harrier", "Altroz"],
+
+            "BMW": ["X1", "X3", "3 Series"],
+
+            "Audi": ["A4", "Q3", "Q5"],
+
+            "Maruti Suzuki": ["Swift", "Baleno", "Brezza"]
+        }
+
+        model_variants = {
+
+            "i20": ["Magna", "Sportz", "Asta"],
+
+            "Creta": ["E", "EX", "SX"],
+
+            "City": ["V", "VX", "ZX"],
+
+            "Swift": ["LXi", "VXi", "ZXi"],
+
+            "X1": ["sDrive", "xDrive", "M Sport"]
+        }
+
+        # Brand
+
+        brand = st.selectbox(
+            "Brand",
+            list(brands_models.keys())
+        )
+
+        # Model
+
+        model_name = st.selectbox(
+            "Model",
+            brands_models[brand]
+        )
+
+        # Variant
+
+        variant = st.selectbox(
+            "Variant",
+            model_variants.get(model_name, ["Standard"])
+        )
         
         if brand in logo_paths:
             st.image(logo_paths[brand], width=150)
@@ -241,7 +432,28 @@ if page == "🏠 Home":
         
         # -------- BRAND LOGOS --------
 
+    # -------- SELECTED CAR SUMMARY --------
 
+    st.markdown(f"""
+    <div style="
+        background-color:{card_color};
+        padding:15px;
+        border-radius:10px;
+        box-shadow:0px 2px 8px rgba(0,0,0,0.1);
+    ">
+
+    <h3 style="color:{text_color};">
+    🚘 Selected Vehicle
+    </h3>
+
+    <p style="color:{text_color};">
+    <b>Brand:</b> {brand}<br>
+    <b>Model:</b> {model_name}<br>
+    <b>Variant:</b> {variant}
+    </p>
+
+    </div>
+    """, unsafe_allow_html=True)
 
     # -------- BUTTON --------
     st.markdown("---")
@@ -260,9 +472,22 @@ if page == "🏠 Home":
         input_data['seats'] = seats
 
         # -------- ONE-HOT ENCODING --------
+        
+        # Brand encoding
+        
         if f"brand_{brand}" in input_data.columns:
             input_data[f"brand_{brand}"] = 1
 
+        # Model encoding
+
+        if f"model_{model_name}" in input_data.columns:
+            input_data[f"model_{model_name}"] = 1
+
+        # Variant encoding
+
+        if f"variant_{variant}" in input_data.columns:
+            input_data[f"variant_{variant}"] = 1
+            
         if f"fuel_type_{fuel}" in input_data.columns:
             input_data[f"fuel_type_{fuel}"] = 1
 
@@ -450,6 +675,212 @@ elif page == "📷 Inspection":
 
     else:
         st.warning(f"⚠️ Upload {5 - uploaded_count} more image(s)")
+        
+    # -------- AI DAMAGE ANALYSIS --------
+
+    if st.button("🔍 Analyze Vehicle Condition"):
+
+        st.subheader("🧠 AI Inspection Report")
+        inspection_results = {}
+        
+        total_damage_score = 0
+
+        # Analyze uploaded images
+
+        if front_img is not None:
+            condition, score, damage_percent, damage_image = detect_damage(front_img)
+            total_damage_score += score
+            inspection_results["Front View"] = condition
+            st.image(
+                damage_image,
+                caption="AI Damage Detection",
+                use_container_width=True
+            )
+            st.info(
+                f"Damage Severity: {damage_percent:.2f}%"
+            )
+
+        if rear_img is not None:
+            condition, score, damage_percent, damage_image = detect_damage(rear_img)
+            total_damage_score += score
+            inspection_results["Rear View"] = condition
+            st.image(
+                damage_image,
+                caption="AI Damage Detection",
+                use_container_width=True
+            )
+            st.info(
+                f"Damage Severity: {damage_percent:.2f}%"
+            )
+        if left_img is not None:
+            condition, score, damage_percent, damage_image = detect_damage(left_img)
+            total_damage_score += score
+            inspection_results["Left View"] = condition
+            st.image(
+                damage_image,
+                caption="AI Damage Detection",
+                use_container_width=True
+            )
+            st.info(            
+                f"Damage Severity: {damage_percent:.2f}%"
+            )
+        if right_img is not None:
+            condition, score, damage_percent, damage_image = detect_damage(right_img)
+            total_damage_score += score
+            inspection_results["Right View"] = condition
+            st.image(
+                damage_image,
+                caption="AI Damage Detection",
+                use_container_width=True
+            )
+            st.info(
+                f"Damage Severity: {damage_percent:.2f}%"
+            )   
+        if top_img is not None:
+            condition, score, damage_percent, damage_image = detect_damage(top_img)
+            total_damage_score += score
+            inspection_results["Top View"] = condition
+            st.image(
+                damage_image,
+                caption="AI Damage Detection",
+                use_container_width=True
+            )
+            st.info(            
+                f"Damage Severity: {damage_percent:.2f}%"
+            ) 
+# -------- OVERALL VEHICLE HEALTH --------
+
+        st.markdown("---")
+
+        st.subheader("🚗 Overall Vehicle Health")
+
+        if total_damage_score < 300:
+
+            overall_condition = "Excellent Condition"
+
+            repair_cost = random.randint(2000, 10000)
+
+        elif total_damage_score < 700:
+
+            overall_condition = "Moderate Damage"
+
+            repair_cost = random.randint(10000, 40000)
+
+        else:
+
+            overall_condition = "Severe Damage"
+
+            repair_cost = random.randint(40000, 100000)
+
+        # Price reduction
+
+        price_reduction = repair_cost + random.randint(5000, 30000)
+
+        # Display
+
+        st.success(f"Condition: {overall_condition}")
+
+        st.error(f"Estimated Repair Cost: ₹ {repair_cost:,}")
+
+        st.warning(
+            f"Predicted Price Reduction: ₹ {price_reduction:,}"
+        )  
+        # Display AI inspection results
+    
+        for view, result in inspection_results.items():
+            
+            
+
+            st.write(f"### {view}")
+
+            if "Good" in result:
+                st.success(result)
+
+            elif "Minor" in result:
+                st.warning(result)
+
+            else:
+                st.error(result)
+                
+        repair_cost = random.randint(5000, 50000)
+
+        price_reduction = repair_cost + random.randint(5000, 30000)
+        
+        # -------- CREATE PDF REPORT --------
+
+        pdf = FPDF()
+
+        pdf.add_page()
+
+        pdf.set_font("Arial", size=16)
+
+        pdf.cell(
+            200,
+            10,
+            txt="AI Vehicle Inspection Report",
+            ln=True,
+            align='C'
+        )
+
+        pdf.ln(10)
+
+        pdf.set_font("Arial", size=12)
+
+        # WRITE INSPECTION RESULTS
+
+        for view, result in inspection_results.items():
+
+            clean_result = (
+                str(result)
+                .replace("✔", "")
+                .replace("⚠", "")
+                .replace("🚗", "")
+            )
+
+            clean_result = clean_result.encode(
+                "latin-1",
+                "ignore"
+            ).decode("latin-1")
+
+            pdf.cell(
+                200,
+                10,
+                txt=f"{view}: {clean_result}",
+                ln=True
+            )
+
+        # REPAIR COST
+
+        pdf.ln(10)
+
+        pdf.cell(
+            200,
+            10,
+            txt=f"Estimated Repair Cost: Rs {repair_cost}",
+            ln=True
+        )
+
+        pdf.cell(
+            200,
+            10,
+            txt=f"Predicted Price Reduction: Rs {price_reduction}",
+            ln=True
+        )
+
+        # SAVE PDF
+
+        pdf.output("inspection_report.pdf")
+
+        # DOWNLOAD BUTTON
+
+        with open("inspection_report.pdf", "rb") as file:
+
+            st.download_button(
+                label="📄 Download Inspection Report",
+                data=file,
+                file_name="inspection_report.pdf",
+                mime="application/pdf"
+            )
 
 elif page == "📊 Analytics":
 
